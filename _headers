@@ -1,0 +1,9 @@
+# Cloudflare Pages response headers.
+# AI runtime files live in version-named folders and never change in place.
+/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+
+/models/*
+  Cache-Control: public, max-age=604800
+  X-Content-Type-Options: nosniff
