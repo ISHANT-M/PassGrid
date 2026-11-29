@@ -30,7 +30,7 @@
     <p>PassGrid processes your selected photograph locally in your browser. PassGrid does not upload, store, or receive the photograph. Like most websites, the hosting provider and third-party resources may receive standard technical information when your browser requests a page or file.</p>
 
     <h2>Photo processing</h2>
-    <p>Your browser reads the image you select and uses it for face detection, optional AI background replacement, cropping, optional enhancement, previewing, and export. These operations happen on your device. PassGrid has no backend endpoint for receiving images and does not create an online copy of your photo.</p>
+    <p>Your browser reads the image you select and uses it for face detection, photo readiness checks, optional AI background replacement and edge corrections, cropping, optional enhancement, previewing, and export. These operations happen on your device. PassGrid has no backend endpoint for receiving images and does not create an online copy of your photo.</p>
 
     <h2>AI background replacement</h2>
     <p>Background replacement is off by default. When you turn it on, PassGrid downloads an AI model (MODNet) and the ONNX Runtime WebAssembly engine as ordinary static files from PassGrid's own website, then runs the model inside your browser in a background worker. The model produces a foreground mask that never leaves your device. Your photo, the mask, crops, and any other image data are not sent to PassGrid, Cloudflare, Hugging Face, or any other service. No cloud AI or paid AI API is used.</p>
