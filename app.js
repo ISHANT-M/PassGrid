@@ -16,6 +16,9 @@ const MM_TO_PX_AT_300DPI = mm => Math.round((mm / 25.4) * 300);
 const state = {
   image: null,          // original HTMLImageElement
   faceBox: null,        // {x,y,width,height} in original image px, or null
+  faceCount: 0,         // number of faces found in the current photo
+  faceCheckFailed: false,
+  quality: null,        // cached per-photo measurements for the readiness checks
   selectedPreset: PRESETS[0],
   paper: { w: 210, h: 297 },
   marginMM: 10,
@@ -27,7 +30,8 @@ const state = {
     enabled: false,
     color: "#FFFFFF",
     view: "processed",  // which version the step-1 preview shows
-    cutout: null,       // canvas: original pixels + AI alpha matte (never overwrites state.image)
+    baseData: null,     // {data,width,height}: foreground RGB + predicted alpha, never modified
+    cutout: null,       // canvas: baseCutout with manual corrections applied (used everywhere)
     cutoutScale: 1,     // cutout width / original image width
     maskCanvas: null,   // low-res greyscale matte for the "Mask" view
     forImage: -1,       // imageId the cutout belongs to
@@ -108,7 +112,15 @@ function handleFile(file) {
       const imageId = ++state.imageId;
       state.image = img;
       state.faceBox = null;
+      state.faceCount = 0;
+      state.faceCheckFailed = false;
+      state.quality = null;
       clearBackgroundResult();
+      readinessPanel.hidden = false;
+      renderReadiness();
+      // Until the new photo is processed, don't allow exporting the previous one.
+      downloadPdfButton.disabled = true;
+      downloadJpegButton.disabled = true;
       dropzoneInner.hidden = true;
       previewCanvas.hidden = false;
       uploadActions.hidden = false;
@@ -117,6 +129,7 @@ function handleFile(file) {
       setStatus("Looking for a face…", "");
       await detectFace(img, imageId);
       if (imageId !== state.imageId) return; // a newer photo was chosen meanwhile
+      state.quality = measurePhoto(img, state.faceBox, imageId);
       rebuildOutput();
       if (state.bg.enabled) requestSegmentation();
     };
@@ -128,7 +141,8 @@ function handleFile(file) {
 
 // Draws `source` scaled to the original photo's preview size, optionally over a solid fill.
 function drawFit(canvas, source, fill) {
-  const maxW = 620, maxH = 340;
+  // The preview grows while refining edges so there is room to paint.
+  const maxW = 620, maxH = refine.active ? 560 : 340;
   const img = state.image;
   const scale = Math.min(maxW / img.width, maxH / img.height, 1);
   canvas.width = Math.round(img.width * scale);
@@ -149,10 +163,55 @@ function renderSourcePreview() {
   if (bg.enabled && hasCutout() && bg.view === "processed") {
     drawFit(previewCanvas, bg.cutout, bg.color);
   } else if (bg.enabled && hasCutout() && bg.view === "mask") {
-    drawFit(previewCanvas, bg.maskCanvas);
+    drawFit(previewCanvas, bg.cutout);
+    alphaToGrey(previewCanvas);
   } else {
     drawFit(previewCanvas, state.image);
   }
+  if (cropGuideToggle.checked && !refine.active) drawCropGuide(previewCanvas);
+  if (refine.active && refine.hover) drawBrushOutline(previewCanvas, refine.hover);
+}
+
+// Shows the (corrected) mask: white = kept, black = removed.
+function alphaToGrey(canvas) {
+  const ctx = canvas.getContext("2d");
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = d[i + 1] = d[i + 2] = d[i + 3];
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// Dashed outline of the passport crop, the detected face and the centre line.
+function drawCropGuide(canvas) {
+  const img = state.image;
+  const preset = state.selectedPreset;
+  const rect = computeCropRect(img, MM_TO_PX_AT_300DPI(preset.w), MM_TO_PX_AT_300DPI(preset.h));
+  const s = canvas.width / img.width;
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.fillStyle = "rgba(26, 33, 48, 0.35)";
+  ctx.beginPath();
+  ctx.rect(0, 0, canvas.width, canvas.height);
+  ctx.rect(rect.x * s, rect.y * s, rect.w * s, rect.h * s);
+  ctx.fill("evenodd");
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = "#ffffff";
+  ctx.strokeRect(rect.x * s, rect.y * s, rect.w * s, rect.h * s);
+  ctx.beginPath();
+  ctx.moveTo((rect.x + rect.w / 2) * s, rect.y * s);
+  ctx.lineTo((rect.x + rect.w / 2) * s, (rect.y + rect.h) * s);
+  ctx.stroke();
+  if (state.faceBox) {
+    const f = state.faceBox;
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "#B5762C";
+    ctx.strokeRect(f.x * s, f.y * s, f.width * s, f.height * s);
+  }
+  ctx.restore();
 }
 
 function setStatus(msg, kind) {
@@ -173,13 +232,18 @@ async function loadModels() {
 async function detectFace(img, imageId) {
   try {
     await loadModels();
-    const detection = await faceapi.detectSingleFace(
+    // All faces are found so the readiness check can flag group photos;
+    // the largest one drives the crop.
+    const detections = await faceapi.detectAllFaces(
       img,
       new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 })
     );
     if (imageId !== state.imageId) return;
-    if (detection) {
-      state.faceBox = detection.box;
+    state.faceCheckFailed = false;
+    state.faceCount = detections.length;
+    if (detections.length) {
+      const largest = detections.reduce((a, b) => (b.box.area > a.box.area ? b : a));
+      state.faceBox = largest.box;
       setStatus("Face detected — the photo will be centered automatically.", "ok");
     } else {
       state.faceBox = null;
@@ -189,6 +253,8 @@ async function detectFace(img, imageId) {
     console.error(err);
     if (imageId !== state.imageId) return;
     state.faceBox = null;
+    state.faceCount = 0;
+    state.faceCheckFailed = true;
     setStatus("Face detection could not run (offline or blocked). Using a centered crop instead.", "warn");
   }
 }
@@ -204,7 +270,7 @@ const bgProgressBar = el("bg-progress-bar");
 const bgColorPicker = el("bg-color-picker");
 const bgColorHex = el("bg-color-hex");
 const swatches = [...document.querySelectorAll(".swatch")];
-const viewButtons = [...document.querySelectorAll(".view-toggle button")];
+const viewButtons = [...document.querySelectorAll(".view-toggle [data-view]")];
 
 let segmentationWorker = null;
 
@@ -226,9 +292,11 @@ function setProgress(fraction) {
 const formatSeconds = ms => `${(ms / 1000).toFixed(1)} s`;
 
 function clearBackgroundResult() {
+  state.bg.baseData = null;
   state.bg.cutout = null;
   state.bg.maskCanvas = null;
   state.bg.forImage = -1;
+  resetRefine();
   updateViewButtons();
   if (state.bg.enabled) setBgStatus("", "");
 }
@@ -307,17 +375,22 @@ function toCanvas({ data, width, height }) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  canvas.getContext("2d").putImageData(new ImageData(data, width, height), 0, 0);
+  canvas.getContext("2d", { willReadFrequently: true }).putImageData(new ImageData(data, width, height), 0, 0);
   return canvas;
 }
+
 
 function onSegmentationResult(msg) {
   const bg = state.bg;
   if (bg.pending === msg.id) bg.pending = -1;
   if (msg.id !== state.imageId) return; // stale result for an older photo
 
+  // Raw pixels are kept because canvases store premultiplied alpha, which would
+  // lose the colour of fully transparent pixels that the user may paint back.
+  bg.baseData = msg.cutout;
   bg.cutout = toCanvas(msg.cutout);
   bg.cutoutScale = msg.cutout.width / state.image.width;
+  resetRefine();
   bg.maskCanvas = toCanvas(msg.mask);
   bg.forImage = msg.id;
   bg.runs += 1;
@@ -417,6 +490,399 @@ viewButtons.forEach(b => b.addEventListener("click", () => {
 }));
 swatches.forEach(s => s.setAttribute("aria-pressed", String(s.dataset.color === DEFAULT_BG_COLOR)));
 updateViewButtons();
+
+/* ----------------------------------------------------- refine edges --- */
+
+// Brush corrections are stored as strokes (vector data) and painted into a
+// separate layer, so undo/redo replays strokes instead of keeping copies of
+// full-size images in memory.
+const MaskEdit = window.PassGridMaskEdit;
+const refinePanel = el("refine");
+const toolButtons = [...document.querySelectorAll("[data-tool]")];
+const brushSize = el("brush-size");
+const brushSoftness = el("brush-softness");
+const undoButton = el("btn-undo");
+const redoButton = el("btn-redo");
+const resetEditsButton = el("btn-reset-edits");
+
+const refine = {
+  active: false,
+  tool: "keep",
+  strokes: [],   // applied strokes, oldest first
+  redo: [],      // undone strokes
+  layer: null,   // correction layer canvas, same size as the cutout
+  current: null, // stroke being drawn
+  dirty: null,   // area of the cutout that needs recomputing
+  hover: null,   // brush outline position in preview pixels
+  frame: 0,
+};
+const dabCache = new Map();
+
+function resetRefine() {
+  refine.strokes = [];
+  refine.redo = [];
+  refine.layer = null;
+  refine.current = null;
+  refine.dirty = null;
+  dabCache.clear();
+  updateRefineButtons();
+}
+
+function updateRefineButtons() {
+  if (!undoButton) return;
+  undoButton.disabled = refine.strokes.length === 0;
+  redoButton.disabled = refine.redo.length === 0;
+  resetEditsButton.disabled = refine.strokes.length === 0 && refine.redo.length === 0;
+  toolButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tool === refine.tool)));
+}
+
+function ensureLayer() {
+  const cut = state.bg.cutout;
+  if (!refine.layer || refine.layer.width !== cut.width || refine.layer.height !== cut.height) {
+    refine.layer = document.createElement("canvas");
+    refine.layer.width = cut.width;
+    refine.layer.height = cut.height;
+  }
+  return refine.layer.getContext("2d", { willReadFrequently: true });
+}
+
+// Pre-rendered round brush: opaque centre fading to transparent at the rim.
+function getDab(radius, softness, keep) {
+  const r = Math.max(1, Math.round(radius));
+  const key = `${r}|${softness}|${keep}`;
+  if (dabCache.has(key)) return dabCache.get(key);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = r * 2;
+  const ctx = canvas.getContext("2d");
+  const rgb = keep ? "255,255,255" : "0,0,0";
+  const grad = ctx.createRadialGradient(r, r, 0, r, r, r);
+  grad.addColorStop(0, `rgba(${rgb},1)`);
+  grad.addColorStop(MaskEdit.hardStop(softness), `rgba(${rgb},1)`);
+  grad.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, r * 2, r * 2);
+  if (dabCache.size > 24) dabCache.clear();
+  dabCache.set(key, canvas);
+  return canvas;
+}
+
+function paintDabs(stroke, points) {
+  const ctx = ensureLayer();
+  const dab = getDab(stroke.radius, stroke.softness, stroke.tool === "keep");
+  const r = dab.width / 2;
+  for (const p of points) ctx.drawImage(dab, p.x - r, p.y - r);
+  const cut = state.bg.cutout;
+  return MaskEdit.dabBounds(points, r + 1, cut.width, cut.height);
+}
+
+// Recomputes the corrected cutout inside `rect` from the untouched prediction.
+function updateCutout(rect) {
+  if (!rect) return;
+  const base = state.bg.baseData;
+  const baseRect = new Uint8ClampedArray(rect.w * rect.h * 4);
+  for (let y = 0; y < rect.h; y++) {
+    const start = ((rect.y + y) * base.width + rect.x) * 4;
+    baseRect.set(base.data.subarray(start, start + rect.w * 4), y * rect.w * 4);
+  }
+  const layer = ensureLayer().getImageData(rect.x, rect.y, rect.w, rect.h).data;
+  const cutCtx = state.bg.cutout.getContext("2d", { willReadFrequently: true });
+  const out = cutCtx.createImageData(rect.w, rect.h);
+  MaskEdit.applyCorrections(baseRect, layer, out.data);
+  cutCtx.putImageData(out, rect.x, rect.y);
+}
+
+function scheduleRefineFrame() {
+  if (refine.frame) return;
+  refine.frame = requestAnimationFrame(() => {
+    refine.frame = 0;
+    if (refine.dirty) {
+      updateCutout(refine.dirty);
+      refine.dirty = null;
+    }
+    renderSourcePreview();
+  });
+}
+
+// Maps a pointer position to cutout pixels, whatever size the preview is shown at.
+function pointerToImage(e) {
+  const r = previewCanvas.getBoundingClientRect();
+  const cut = state.bg.cutout;
+  return {
+    x: ((e.clientX - r.left) / r.width) * cut.width,
+    y: ((e.clientY - r.top) / r.height) * cut.height,
+    scale: cut.width / r.width,
+    preview: {
+      x: ((e.clientX - r.left) / r.width) * previewCanvas.width,
+      y: ((e.clientY - r.top) / r.height) * previewCanvas.height,
+      radius: (Number(brushSize.value) / 2) * (previewCanvas.width / r.width),
+    },
+  };
+}
+
+function drawBrushOutline(canvas, p) {
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(255,255,255,0.95)";
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(26,33,48,0.9)";
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.radius + 1, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+const canRefine = () => refine.active && state.bg.enabled && hasCutout();
+
+previewCanvas.addEventListener("pointerdown", e => {
+  if (!canRefine()) return;
+  e.preventDefault();
+  e.stopPropagation();
+  try {
+    previewCanvas.setPointerCapture(e.pointerId);
+  } catch (_) {
+    // Capture is a convenience; painting still works without it.
+  }
+  const p = pointerToImage(e);
+  const stroke = {
+    tool: refine.tool,
+    radius: (Number(brushSize.value) / 2) * p.scale,
+    softness: Number(brushSoftness.value) / 100,
+    points: [{ x: p.x, y: p.y }],
+    bounds: null,
+  };
+  refine.current = stroke;
+  stroke.bounds = paintDabs(stroke, stroke.points);
+  refine.dirty = MaskEdit.unionRect(refine.dirty, stroke.bounds);
+  refine.hover = p.preview;
+  scheduleRefineFrame();
+});
+
+previewCanvas.addEventListener("pointermove", e => {
+  if (!canRefine()) return;
+  const p = pointerToImage(e);
+  refine.hover = p.preview;
+  const stroke = refine.current;
+  if (stroke) {
+    const last = stroke.points[stroke.points.length - 1];
+    const pts = MaskEdit.interpolate(last, p, stroke.radius * 0.3);
+    stroke.points.push(...pts);
+    const rect = paintDabs(stroke, pts);
+    stroke.bounds = MaskEdit.unionRect(stroke.bounds, rect);
+    refine.dirty = MaskEdit.unionRect(refine.dirty, rect);
+  }
+  scheduleRefineFrame();
+});
+
+function finishStroke() {
+  const stroke = refine.current;
+  if (!stroke) return;
+  refine.current = null;
+  if (stroke.bounds) {
+    refine.strokes.push(stroke);
+    refine.redo = [];
+  }
+  // Apply any pending paint now so the crop, grid and exports see it.
+  if (refine.dirty) {
+    updateCutout(refine.dirty);
+    refine.dirty = null;
+  }
+  updateRefineButtons();
+  scheduleRefineFrame();
+  rebuildOutput();
+}
+previewCanvas.addEventListener("pointerup", finishStroke);
+previewCanvas.addEventListener("pointercancel", finishStroke);
+previewCanvas.addEventListener("pointerleave", () => {
+  if (!refine.active) return;
+  refine.hover = null;
+  scheduleRefineFrame();
+});
+
+// Undo/redo repaint the layer from the stroke list and refresh only the affected area.
+function replayLayer() {
+  const ctx = ensureLayer();
+  ctx.clearRect(0, 0, refine.layer.width, refine.layer.height);
+  for (const s of refine.strokes) paintDabs(s, s.points);
+}
+
+undoButton.addEventListener("click", () => {
+  const stroke = refine.strokes.pop();
+  if (!stroke) return;
+  refine.redo.push(stroke);
+  replayLayer();
+  updateCutout(stroke.bounds);
+  afterEditChange();
+});
+
+redoButton.addEventListener("click", () => {
+  const stroke = refine.redo.pop();
+  if (!stroke) return;
+  refine.strokes.push(stroke);
+  paintDabs(stroke, stroke.points);
+  updateCutout(stroke.bounds);
+  afterEditChange();
+});
+
+resetEditsButton.addEventListener("click", () => {
+  if (!hasCutout()) return;
+  const base = state.bg.baseData;
+  state.bg.cutout.getContext("2d", { willReadFrequently: true })
+    .putImageData(new ImageData(base.data, base.width, base.height), 0, 0);
+  resetRefine();
+  afterEditChange();
+});
+
+function afterEditChange() {
+  updateRefineButtons();
+  renderSourcePreview();
+  rebuildOutput();
+}
+
+toolButtons.forEach(b => b.addEventListener("click", () => {
+  refine.tool = b.dataset.tool;
+  updateRefineButtons();
+}));
+
+refinePanel.addEventListener("toggle", () => {
+  refine.active = refinePanel.open;
+  refine.hover = null;
+  previewCanvas.classList.toggle("is-refining", refine.active);
+  if (refine.active && state.bg.view === "original") {
+    state.bg.view = "processed";
+    updateViewButtons();
+  }
+  renderSourcePreview();
+});
+updateRefineButtons();
+
+/* -------------------------------------------------- photo readiness --- */
+
+const Quality = window.PassGridQuality;
+const readinessPanel = el("readiness");
+const readinessList = el("readiness-list");
+const readinessOverall = el("readiness-overall");
+const cropGuideToggle = el("toggle-crop-guide");
+// The face is resampled to about the height it will be printed at, so the
+// sharpness score means the same thing for small and large photos.
+const FACE_SAMPLE_HEIGHT = 256;
+
+function readPixels(source, sx, sy, sw, sh, dw, dh) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(dw));
+  canvas.height = Math.max(1, Math.round(dh));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+// Measurements that depend only on the photo and face, computed once per upload.
+function measurePhoto(img, face, imageId) {
+  let region;
+  if (face) {
+    // Sample the inner 80% of the face box so hair and background don't count.
+    const padX = face.width * 0.1, padY = face.height * 0.1;
+    const x = Math.max(0, face.x + padX), y = Math.max(0, face.y + padY);
+    region = {
+      x, y,
+      w: Math.min(img.width, face.x + face.width - padX) - x,
+      h: Math.min(img.height, face.y + face.height - padY) - y,
+    };
+  } else {
+    region = { x: img.width * 0.25, y: img.height * 0.2, w: img.width * 0.5, h: img.height * 0.5 };
+  }
+  const scale = FACE_SAMPLE_HEIGHT / region.h;
+  const px = readPixels(img, region.x, region.y, region.w, region.h, region.w * scale, FACE_SAMPLE_HEIGHT);
+  const gray = Quality.toGray(px.data, px.width, px.height);
+  return {
+    forImage: imageId,
+    sharpness: Quality.sharpnessScore(gray, px.width, px.height),
+    exposure: Quality.exposureStats(gray, px.width, px.height),
+    // True when the face is so small in the photo that it had to be enlarged to sample it.
+    upscaled: scale > 1,
+    bgCache: null,
+  };
+}
+
+// Background colour spread inside the passport crop, from the existing mask.
+function backgroundStats(rect) {
+  const q = state.quality;
+  const mask = state.bg.maskCanvas;
+  if (!q || !mask || !hasCutout()) return null;
+  const key = `${state.imageId}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.w)}|${Math.round(rect.h)}`;
+  if (q.bgCache && q.bgCache.key === key) return q.bgCache.stats;
+  const img = state.image;
+  const sx = mask.width / img.width, sy = mask.height / img.height;
+  const mx = rect.x * sx, my = rect.y * sy, mw = rect.w * sx, mh = rect.h * sy;
+  const photo = readPixels(img, rect.x, rect.y, rect.w, rect.h, mw, mh);
+  const matte = readPixels(mask, mx, my, mw, mh, mw, mh);
+  const alpha = new Float32Array(photo.width * photo.height);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = matte.data[i * 4] / 255;
+  const stats = Quality.backgroundStats(photo.data, alpha, photo.width, photo.height);
+  q.bgCache = { key, stats };
+  return stats;
+}
+
+const STATUS_ICON = { pass: "✓", warn: "!", info: "–" };
+const STATUS_LABEL = { pass: "Passed", warn: "Needs attention", info: "Not checked" };
+
+function renderReadiness() {
+  if (!state.image) return;
+  readinessList.innerHTML = "";
+  const q = state.quality;
+  if (!q || q.forImage !== state.imageId) {
+    readinessOverall.textContent = "Checking the photo…";
+    readinessOverall.className = "readiness-overall";
+    return;
+  }
+  const img = state.image;
+  const preset = state.selectedPreset;
+  const rect = computeCropRect(img, MM_TO_PX_AT_300DPI(preset.w), MM_TO_PX_AT_300DPI(preset.h));
+  const replaced = state.bg.enabled && hasCutout();
+  const items = [
+    Quality.checkFaces(state.faceCount, state.faceCheckFailed),
+    Quality.checkPosition(state.faceBox, rect),
+    Quality.checkHeadSize(state.faceBox, rect),
+    Quality.checkResolution(rect.h, preset.h),
+    Quality.checkSharpness(q.sharpness),
+    Quality.checkExposure(q.exposure),
+    Quality.checkBackground(replaced ? null : backgroundStats(rect), replaced),
+  ];
+  for (const it of items) {
+    const li = document.createElement("li");
+    li.className = `check ${it.status}`;
+    li.dataset.check = it.id;
+    const icon = document.createElement("span");
+    icon.className = "check-icon";
+    icon.textContent = STATUS_ICON[it.status];
+    icon.setAttribute("aria-label", STATUS_LABEL[it.status]);
+    icon.setAttribute("role", "img");
+    const body = document.createElement("div");
+    const title = document.createElement("p");
+    title.className = "check-title";
+    title.textContent = it.title;
+    body.appendChild(title);
+    if (it.detail) {
+      const detail = document.createElement("p");
+      detail.className = "check-detail";
+      detail.textContent = it.detail;
+      body.appendChild(detail);
+    }
+    li.append(icon, body);
+    readinessList.appendChild(li);
+  }
+  const verdict = Quality.overall(items);
+  readinessOverall.textContent = verdict === "good"
+    ? "Overall: looks good. These are general photo checks, not an official approval."
+    : "Overall: needs review. See the notes above.";
+  readinessOverall.className = "readiness-overall " + (verdict === "good" ? "ok" : "warn");
+}
+
+cropGuideToggle.addEventListener("change", renderSourcePreview);
 
 /* --------------------------------------------------------- presets ---- */
 
@@ -680,6 +1146,8 @@ function rebuildOutput() {
     : "This photo does not fit within the selected paper and margins. Choose larger paper or smaller margins.";
   gridSummary.className = "grid-summary" + (hasRoom ? "" : " warn");
   drawOutputPreview(grid);
+  renderReadiness();
+  if (cropGuideToggle.checked) renderSourcePreview(); // the guide follows the selected size
 }
 
 function paperLabel() {

@@ -45,6 +45,17 @@
     </div>
     <p class="status-line" id="detect-status" aria-live="polite"></p>
 
+    <div class="readiness" id="readiness" hidden>
+      <h3>Photo readiness</h3>
+      <ul class="check-list" id="readiness-list" aria-live="polite"></ul>
+      <p class="readiness-overall" id="readiness-overall"></p>
+      <label class="checkbox-row">
+        <input type="checkbox" id="toggle-crop-guide" />
+        Show the crop guide on the photo
+      </label>
+      <p class="field-message">General photo guidelines only. Always check the official requirements for your document.</p>
+    </div>
+
     <div class="ai-background" id="ai-background" hidden>
       <h3>AI background</h3>
       <label class="checkbox-row">
@@ -73,6 +84,27 @@
           <button type="button" data-view="processed">Background replaced</button>
           <button type="button" data-view="mask">Mask</button>
         </div>
+        <details class="custom-size refine" id="refine">
+          <summary>Refine edges</summary>
+          <p class="field-message">Paint on the photo above to fix the edges. Use “Keep” on parts of the person that were removed, and “Remove” on leftover background.</p>
+          <div class="view-toggle" role="group" aria-label="Brush">
+            <button type="button" data-tool="keep">Keep foreground</button>
+            <button type="button" data-tool="remove">Remove background</button>
+          </div>
+          <div class="row refine-sliders">
+            <label>Brush size
+              <input type="range" id="brush-size" min="6" max="90" value="28" />
+            </label>
+            <label>Softness
+              <input type="range" id="brush-softness" min="0" max="100" value="50" />
+            </label>
+          </div>
+          <div class="row refine-actions">
+            <button type="button" class="btn-secondary" id="btn-undo">Undo</button>
+            <button type="button" class="btn-secondary" id="btn-redo">Redo</button>
+            <button type="button" class="btn-secondary" id="btn-reset-edits">Reset edges</button>
+          </div>
+        </details>
       </div>
       <div class="bg-progress" id="bg-progress" hidden><progress id="bg-progress-bar"></progress></div>
       <p class="status-line" id="bg-status" aria-live="polite"></p>
@@ -161,7 +193,7 @@
     <div class="info-grid">
       <div>
         <h3>1. Process locally</h3>
-        <p>Your photo stays on your device. Face detection, AI background replacement, cropping, and enhancement happen in this browser.</p>
+        <p>Your photo stays on your device. Face detection, photo checks, background replacement, cropping, and enhancement happen in this browser.</p>
       </div>
       <div>
         <h3>2. Size accurately</h3>
@@ -212,6 +244,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="vision/quality.js"></script>
+<script src="vision/mask-edit.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -197,6 +197,37 @@ button:focus-visible, input:focus-visible, select:focus-visible{
 }
 .view-toggle button + button{border-left:1px solid var(--line);}
 .view-toggle button[aria-pressed="true"]{background:var(--navy); color:#fff;}
+/* Photo readiness */
+.readiness{
+  margin-top:20px;
+  padding-top:16px;
+  border-top:1px solid var(--line);
+}
+.readiness h3{font-size:0.95rem; margin:0 0 10px; color:var(--ink);}
+.check-list{list-style:none; margin:0; padding:0; display:grid; gap:8px;}
+.check{display:flex; gap:10px; align-items:flex-start;}
+.check-icon{
+  flex:0 0 auto;
+  width:20px; height:20px;
+  display:inline-flex; align-items:center; justify-content:center;
+  border-radius:50%;
+  font-size:0.75rem; font-weight:700; line-height:1;
+  margin-top:1px;
+}
+.check.pass .check-icon{background:#E4EFE7; color:var(--success);}
+.check.warn .check-icon{background:var(--accent-soft); color:var(--accent);}
+.check.info .check-icon{background:#EEEFEA; color:var(--ink-soft);}
+.check-title{margin:0; font-size:0.88rem; font-weight:500; color:var(--ink);}
+.check-detail{margin:2px 0 0; font-size:0.82rem; color:var(--ink-soft);}
+.readiness-overall{margin:12px 0 0; font-size:0.88rem; font-weight:600; color:var(--ink-soft);}
+.readiness-overall.ok{color:var(--success);}
+.readiness-overall.warn{color:var(--accent);}
+
+/* Refine edges */
+.refine .view-toggle{margin-top:10px;}
+.refine-sliders input[type=range]{width:180px; accent-color:var(--navy);}
+#preview-canvas.is-refining{cursor:crosshair; touch-action:none; max-height:560px;}
+
 .bg-progress{margin-top:12px;}
 .bg-progress progress{width:100%; max-width:320px; height:6px; accent-color:var(--navy);}
 
@@ -382,6 +413,9 @@ button:focus-visible, input:focus-visible, select:focus-visible{
   .export-row button{width:100%; min-height:44px;}
   .cookie-notice{align-items:stretch; flex-direction:column; gap:10px;}
   .view-toggle{display:flex;}
+  .refine-sliders input[type=range]{width:100%;}
+  .custom-size .refine-actions{flex-wrap:nowrap; gap:8px;}
+  .custom-size .refine-actions .btn-secondary{width:auto; flex:1 1 0; padding:10px 6px;}
   .view-toggle button{flex:1 1 0; padding:10px 6px; min-height:44px;}
   .swatch{min-height:44px;}
   .custom-color-row label{flex:0 1 auto;}
