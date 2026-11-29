@@ -8,6 +8,10 @@ node_modules/
 
 # Private project notes
 PRIVATE_NOTES.md
+explanations.md
+
+# Local test images
+.test-images/
 
 # OS metadata
 .DS_Store
