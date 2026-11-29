@@ -5,7 +5,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>PassGrid — Passport Photo Grid Maker</title>
-<meta name="description" content="Upload a photo, auto-crop it to any passport photo size with face detection, arrange it in a print-ready grid, and download a PDF or JPEG." />
+<meta name="description" content="Upload a photo, auto-crop it to any passport photo size with face detection, replace the background with on-device AI, arrange it in a print-ready grid, and download a PDF or JPEG." />
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -44,6 +44,55 @@
       </label>
     </div>
     <p class="status-line" id="detect-status" aria-live="polite"></p>
+
+    <div class="ai-background" id="ai-background" hidden>
+      <h3>AI background</h3>
+      <label class="checkbox-row">
+        <input type="checkbox" id="toggle-bg" />
+        Replace the background (runs on this device)
+      </label>
+      <div class="bg-controls" id="bg-controls" hidden>
+        <p class="field-label" id="bg-color-label">Background color</p>
+        <div class="swatch-row" role="group" aria-labelledby="bg-color-label">
+          <button type="button" class="swatch" data-color="#FFFFFF"><span style="background:#FFFFFF"></span>White</button>
+          <button type="button" class="swatch" data-color="#F2F2F2"><span style="background:#F2F2F2"></span>Light gray</button>
+          <button type="button" class="swatch" data-color="#DCEAF7"><span style="background:#DCEAF7"></span>Light blue</button>
+          <button type="button" class="swatch" data-color="#87CEEB"><span style="background:#87CEEB"></span>Blue</button>
+        </div>
+        <div class="row custom-color-row">
+          <label>Custom color
+            <input type="color" id="bg-color-picker" value="#ffffff" />
+          </label>
+          <label>HEX
+            <input type="text" id="bg-color-hex" value="#FFFFFF" maxlength="7" spellcheck="false" autocomplete="off" />
+          </label>
+          <button type="button" class="btn-secondary" id="btn-bg-reset">Reset to white</button>
+        </div>
+        <div class="view-toggle" role="group" aria-label="Photo preview">
+          <button type="button" data-view="original">Original</button>
+          <button type="button" data-view="processed">Background replaced</button>
+          <button type="button" data-view="mask">Mask</button>
+        </div>
+      </div>
+      <div class="bg-progress" id="bg-progress" hidden><progress id="bg-progress-bar"></progress></div>
+      <p class="status-line" id="bg-status" aria-live="polite"></p>
+      <p class="field-message">Background rules differ by country and document. Check the issuing authority's requirements before printing.</p>
+      <details class="custom-size ai-details">
+        <summary>On-device AI details</summary>
+        <dl class="ai-stats" id="ai-stats">
+          <dt>Model</dt><dd>MODNet portrait matting (fp16 ONNX)</dd>
+          <dt>Runtime</dt><dd>Transformers.js 4.3.2 · ONNX Runtime Web</dd>
+          <dt>Backend</dt><dd id="stat-backend">Not loaded yet</dd>
+          <dt>Model status</dt><dd id="stat-model">Not loaded yet</dd>
+          <dt>Model size</dt><dd id="stat-size">—</dd>
+          <dt>Inference time</dt><dd id="stat-inference">—</dd>
+          <dt>Edge refinement</dt><dd id="stat-post">—</dd>
+          <dt>Model input</dt><dd id="stat-input">—</dd>
+          <dt>Photo size</dt><dd id="stat-source">—</dd>
+          <dt>Inference runs</dt><dd id="stat-runs">0</dd>
+        </dl>
+      </details>
+    </div>
   </section>
 
   <!-- STEP 2: SIZE -->
@@ -127,7 +176,7 @@
     <div class="info-grid">
       <div>
         <h3>1. Process locally</h3>
-        <p>Your photo stays on your device. Face detection, cropping, and enhancement happen in this browser.</p>
+        <p>Your photo stays on your device. Face detection, AI background replacement, cropping, and enhancement happen in this browser.</p>
       </div>
       <div>
         <h3>2. Size accurately</h3>
