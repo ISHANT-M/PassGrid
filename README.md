@@ -21,8 +21,9 @@ server — the image never leaves the user's machine.
 - Optional one-click enhancement (brightness, contrast, sharpening) for
   photos taken in poor lighting
 - Optional AI background replacement (MODNet portrait matting) with white,
-  gray, light blue, blue or any custom color, Original / Replaced / Mask
-  views, and measured on-device inference statistics
+  gray, light blue, blue or any custom color, and Original / Replaced / Mask
+  views. Measured timings (backend, initialisation, inference, edge
+  refinement) are logged to the browser console as `[PassGrid] MODNet`
 - Export as a print-ready PDF grid or a single high-quality JPEG
 
 ## Tech stack

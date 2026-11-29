@@ -223,15 +223,13 @@ function setProgress(fraction) {
   else if (fraction !== null) bgProgressBar.value = fraction;
 }
 
-const setStat = (id, text) => { el(id).textContent = text; };
-const formatMs = ms => `${Math.round(ms).toLocaleString()} ms`;
+const formatSeconds = ms => `${(ms / 1000).toFixed(1)} s`;
 
 function clearBackgroundResult() {
   state.bg.cutout = null;
   state.bg.maskCanvas = null;
   state.bg.forImage = -1;
   updateViewButtons();
-  if (state.image) setStat("stat-source", `${state.image.width} × ${state.image.height} px`);
   if (state.bg.enabled) setBgStatus("", "");
 }
 
@@ -293,17 +291,11 @@ function onWorkerMessage(event) {
   const msg = event.data;
   if (msg.type === "progress") {
     if (msg.total) {
-      setStat("stat-size", `${(msg.total / 1e6).toFixed(1)} MB`);
       setProgress(msg.loaded / msg.total);
-      setBgStatus(`Downloading the AI model (${Math.round((100 * msg.loaded) / msg.total)}%)…`, "");
-      setStat("stat-model", "Downloading");
+      setBgStatus(`Downloading the background model, one time only (${Math.round((100 * msg.loaded) / msg.total)}%)…`, "");
     }
   } else if (msg.type === "status") {
-    if (msg.stage === "runtime") setBgStatus("Loading the on-device AI runtime…", "");
-    if (msg.stage === "model") {
-      setBgStatus("Loading the MODNet model…", "");
-      setStat("stat-model", "Loading");
-    }
+    if (msg.stage === "runtime" || msg.stage === "model") setBgStatus("Preparing the background model…", "");
   } else if (msg.type === "result") {
     onSegmentationResult(msg);
   } else if (msg.type === "error") {
@@ -330,16 +322,19 @@ function onSegmentationResult(msg) {
   bg.forImage = msg.id;
   bg.runs += 1;
 
+  // Technical measurements stay in the developer console rather than the UI.
   const s = msg.stats;
-  const backendName = s.backend === "webgpu" ? "WebGPU" : "WebAssembly (CPU)";
-  setStat("stat-backend", backendName);
-  setStat("stat-model", `Ready (initialised in ${formatMs(s.initMs)})`);
-  setStat("stat-inference", formatMs(s.inferenceMs));
-  setStat("stat-post", formatMs(s.postMs));
-  setStat("stat-input", `${s.inputDims[0]} × ${s.inputDims[1]} px`);
-  setStat("stat-runs", String(bg.runs));
+  console.info("[PassGrid] MODNet", {
+    backend: s.backend,
+    initMs: Math.round(s.initMs),
+    inferenceMs: Math.round(s.inferenceMs),
+    edgeRefinementMs: Math.round(s.postMs),
+    modelInput: s.inputDims.join("×"),
+    photo: `${state.image.width}×${state.image.height}`,
+    inferenceRuns: bg.runs,
+  });
   setProgress(null);
-  setBgStatus(`Background replaced on this device in ${formatMs(s.inferenceMs)} using ${backendName}.`, "ok");
+  setBgStatus(`Background replaced on this device in ${formatSeconds(s.inferenceMs + s.postMs)}.`, "ok");
   updateViewButtons();
   renderSourcePreview();
   rebuildOutput();
@@ -353,7 +348,6 @@ function onSegmentationError(id, message) {
   bg.enabled = false;
   toggleBg.checked = false;
   bgControls.hidden = true;
-  setStat("stat-model", "Failed to load");
   setBgStatus(`Background replacement could not run: ${message} Your original photo is still used.`, "warn");
   renderSourcePreview();
   rebuildOutput();

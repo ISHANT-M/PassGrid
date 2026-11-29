@@ -40,9 +40,26 @@
     </ol>
     <p>If face detection is unavailable or does not find a face, PassGrid uses an aspect-ratio-correct centered crop instead. If the background model cannot run, PassGrid keeps the original photo. The rest of the tool remains usable.</p>
 
-    <h2>On-device background replacement</h2>
-    <p>The background feature uses MODNet, a portrait-matting model, through Transformers.js and ONNX Runtime Web. Instead of a hard cut-out, MODNet predicts a soft alpha matte, so hair strands, ears, and shoulders blend naturally into the new color. PassGrid then removes the old background's color from those soft edges before compositing, which helps avoid colored halos.</p>
-    <p>The model is about 13 MB and is downloaded once from PassGrid's own site the first time you turn the feature on; changing the background color afterwards is instant because the model does not run again. The result can be compared using the Original, Background replaced, and Mask views, and a details panel shows the measured inference time. Like any AI model, it can make mistakes, so check the edges and turn the feature off if the result is not right.</p>
+    <h2>The AI models PassGrid uses</h2>
+    <p>PassGrid uses two small AI models. Both run inside your browser on your own device; neither receives a copy of your photo.</p>
+    <table class="model-table">
+      <thead>
+        <tr><th scope="col"></th><th scope="col">Face detection</th><th scope="col">Background replacement</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Model</th><td>TinyFaceDetector</td><td>MODNet (portrait matting)</td></tr>
+        <tr><th scope="row">What it does</th><td>Finds the face so the crop can be centered on it</td><td>Separates the person from the background with a soft mask</td></tr>
+        <tr><th scope="row">Library</th><td>face-api.js on TensorFlow.js</td><td>Transformers.js on ONNX Runtime Web</td></tr>
+        <tr><th scope="row">Runs on</th><td>WebGL (graphics card) where available, otherwise the CPU</td><td>The CPU, via WebAssembly, in a background worker</td></tr>
+        <tr><th scope="row">Download size</th><td>About 190 KB</td><td>About 13 MB (half-precision weights), once</td></tr>
+        <tr><th scope="row">Loaded from</th><td>jsDelivr CDN</td><td>PassGrid's own website</td></tr>
+        <tr><th scope="row">When it runs</th><td>Every time you choose a photo</td><td>Only when you turn background replacement on</td></tr>
+        <tr><th scope="row">License</th><td>MIT</td><td>Apache-2.0</td></tr>
+      </tbody>
+    </table>
+
+    <h2>How background replacement works</h2>
+    <p>Instead of a hard cut-out, MODNet predicts a soft alpha matte, so hair strands, ears, and shoulders blend naturally into the new color. PassGrid enlarges the matte smoothly to your photo's full resolution and removes the old background's color from soft edges before compositing, which helps avoid colored halos. The model runs once per photo; changing the background color afterwards is instant. Compare the Original, Background replaced, and Mask views to check the result. Like any AI model it can make mistakes, so check the edges and turn the feature off if the result is not right.</p>
 
     <h2>Privacy by design</h2>
     <p>The selected image is decoded and processed with browser APIs. PassGrid has no application server, upload endpoint, user account, or photo database. The AI background model runs inside your browser, and neither the photo nor its mask is ever sent anywhere. Third-party content-delivery networks provide the face-detection library, its model files, the PDF library, and fonts, but your selected image is not sent with those requests. See the <a href="privacy.html">privacy notice</a> for details.</p>
