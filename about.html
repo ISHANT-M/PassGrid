@@ -33,14 +33,19 @@
     <ol>
       <li>You choose a JPEG or PNG from your device.</li>
       <li>A lightweight face-detection model looks for one face and uses its position to guide the crop.</li>
+      <li>Optionally, an on-device AI model (MODNet) separates the person from the background so it can be replaced with white, gray, blue, or any custom color.</li>
       <li>The image is cropped to the selected country's dimensions, or to a custom width and height.</li>
       <li>PassGrid calculates how many copies fit on A4, US Letter, 4×6 inch, or 5×7 inch paper after margins and spacing.</li>
       <li>You download a print-ready PDF grid or a high-resolution single JPEG.</li>
     </ol>
-    <p>If face detection is unavailable or does not find a face, PassGrid uses an aspect-ratio-correct centered crop instead. The rest of the tool remains usable.</p>
+    <p>If face detection is unavailable or does not find a face, PassGrid uses an aspect-ratio-correct centered crop instead. If the background model cannot run, PassGrid keeps the original photo. The rest of the tool remains usable.</p>
+
+    <h2>On-device background replacement</h2>
+    <p>The background feature uses MODNet, a portrait-matting model, through Transformers.js and ONNX Runtime Web. Instead of a hard cut-out, MODNet predicts a soft alpha matte, so hair strands, ears, and shoulders blend naturally into the new color. PassGrid then removes the old background's color from those soft edges before compositing, which helps avoid colored halos.</p>
+    <p>The model is about 13 MB and is downloaded once from PassGrid's own site the first time you turn the feature on; changing the background color afterwards is instant because the model does not run again. The result can be compared using the Original, Background replaced, and Mask views, and a details panel shows the measured inference time. Like any AI model, it can make mistakes, so check the edges and turn the feature off if the result is not right.</p>
 
     <h2>Privacy by design</h2>
-    <p>The selected image is decoded and processed with browser APIs. PassGrid has no application server, upload endpoint, user account, or photo database. Third-party content-delivery networks provide the face-detection library, model files, PDF library, and fonts, but your selected image is not sent with those requests. See the <a href="privacy.html">privacy notice</a> for details.</p>
+    <p>The selected image is decoded and processed with browser APIs. PassGrid has no application server, upload endpoint, user account, or photo database. The AI background model runs inside your browser, and neither the photo nor its mask is ever sent anywhere. Third-party content-delivery networks provide the face-detection library, its model files, the PDF library, and fonts, but your selected image is not sent with those requests. See the <a href="privacy.html">privacy notice</a> for details.</p>
 
     <h2>What PassGrid can and cannot check</h2>
     <p>PassGrid helps with photo dimensions, composition, repetition, and print layout. It does not certify that a photograph meets every official requirement. Rules may also cover background color, lighting, shadows, head size, expression, glasses, clothing, headwear, image age, and print quality. Always compare the result with the current guidance from the authority receiving your application.</p>
@@ -55,7 +60,7 @@
     </ul>
 
     <h2>Open source</h2>
-    <p>PassGrid is built with plain HTML, CSS, JavaScript, the Canvas 2D API, face-api.js, TensorFlow.js, and jsPDF. Its source is available on <a href="https://github.com/ISHANT-M/PassGrid" target="_blank" rel="noopener">GitHub</a> under the MIT License.</p>
+    <p>PassGrid is built with plain HTML, CSS, JavaScript, the Canvas 2D API, face-api.js, TensorFlow.js, Transformers.js, ONNX Runtime Web, the MODNet model, and jsPDF. Its source is available on <a href="https://github.com/ISHANT-M/PassGrid" target="_blank" rel="noopener">GitHub</a> under the MIT License. Bundled third-party components keep their own licenses (Apache-2.0 for Transformers.js and MODNet, MIT for ONNX Runtime); see the repository's THIRD_PARTY_NOTICES file.</p>
   </article>
 </main>
 

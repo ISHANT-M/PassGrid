@@ -24,18 +24,22 @@
 <main class="content-page">
   <article class="panel article-content">
     <h1>Privacy notice</h1>
-    <p class="policy-date">Effective: September 18, 2026</p>
+    <p class="policy-date">Effective: November 29, 2026</p>
 
     <h2>The short version</h2>
     <p>PassGrid processes your selected photograph locally in your browser. PassGrid does not upload, store, or receive the photograph. Like most websites, the hosting provider and third-party resources may receive standard technical information when your browser requests a page or file.</p>
 
     <h2>Photo processing</h2>
-    <p>Your browser reads the image you select and uses it for face detection, cropping, optional enhancement, previewing, and export. These operations happen on your device. PassGrid has no backend endpoint for receiving images and does not create an online copy of your photo.</p>
+    <p>Your browser reads the image you select and uses it for face detection, optional AI background replacement, cropping, optional enhancement, previewing, and export. These operations happen on your device. PassGrid has no backend endpoint for receiving images and does not create an online copy of your photo.</p>
+
+    <h2>AI background replacement</h2>
+    <p>Background replacement is off by default. When you turn it on, PassGrid downloads an AI model (MODNet) and the ONNX Runtime WebAssembly engine as ordinary static files from PassGrid's own website, then runs the model inside your browser in a background worker. The model produces a foreground mask that never leaves your device. Your photo, the mask, crops, and any other image data are not sent to PassGrid, Cloudflare, Hugging Face, or any other service. No cloud AI or paid AI API is used.</p>
+    <p>To avoid downloading the model again, your browser may keep a copy of these static model and runtime files in its cache storage. This cache contains only the publicly available model and program files, never your photographs or masks, and you can remove it by clearing site data in your browser settings.</p>
     <p>The downloaded PDF or JPEG is generated locally and is saved only where you choose to save it.</p>
 
     <h2>Information handled by service providers</h2>
     <p>PassGrid is delivered through a web-hosting provider and loads some resources from third-party content-delivery networks. When your browser requests these resources, those providers may receive standard request data such as your IP address, browser type, requested URL, referring page, and request time. PassGrid does not include your selected photograph in these requests.</p>
-    <p>Current third-party resources include Google Fonts, jsDelivr for face-api.js and its model files, and cdnjs for jsPDF. Their handling of request data is governed by their own privacy policies.</p>
+    <p>Current third-party resources include Google Fonts, jsDelivr for face-api.js and its model files, and cdnjs for jsPDF. The AI background model and its runtime are self-hosted on PassGrid's own domain and are not loaded from a third party. Their handling of request data is governed by their own privacy policies.</p>
 
     <h2>Advertising and cookies</h2>
     <p>PassGrid currently loads the Google AdSense site-level script for site verification. Display advertising is disabled while the site is under review. Google may receive standard request information when that script loads. If display advertising is enabled after approval, Google and its partners may use cookies, web beacons, IP addresses, or similar technologies to deliver, measure, and personalize ads, subject to applicable law and your consent choices.</p>
@@ -46,7 +50,7 @@
     <p>PassGrid does not currently operate its own analytics system. If analytics are added later, this notice will be updated to identify the service and explain the choices available to users.</p>
 
     <h2>Data retention</h2>
-    <p>Because PassGrid does not receive your photograph or require an account, it does not retain either. Hosting providers, content-delivery networks, and advertising providers may retain standard request or advertising data according to their own policies and legal obligations.</p>
+    <p>Because PassGrid does not receive your photograph or require an account, it does not retain either. Photos, masks, and processed images exist only in your open browser tab and are discarded when you close or reload it. PassGrid stores only a small local preference recording that you dismissed the privacy notice. Hosting providers, content-delivery networks, and advertising providers may retain standard request or advertising data according to their own policies and legal obligations.</p>
 
     <h2>Children's privacy</h2>
     <p>PassGrid is a general-purpose utility and is not directed specifically to children. It does not knowingly collect photographs or account information from children.</p>
